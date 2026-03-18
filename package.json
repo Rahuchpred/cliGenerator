@@ -1,0 +1,33 @@
+{
+  "name": "cligenerator",
+  "version": "1.0.0",
+  "description": "Image to animated ASCII art CLI tool",
+  "type": "module",
+  "main": "dist/index.js",
+  "bin": {
+    "cligen": "dist/bin/cligen.js"
+  },
+  "scripts": {
+    "build": "tsc",
+    "start": "tsx src/index.ts",
+    "dev": "tsx watch src/index.ts"
+  },
+  "keywords": [
+    "ascii",
+    "art",
+    "cli",
+    "image",
+    "animation"
+  ],
+  "license": "MIT",
+  "dependencies": {
+    "chalk": "^5.6.2",
+    "commander": "^14.0.3",
+    "sharp": "^0.34.5"
+  },
+  "devDependencies": {
+    "@types/node": "^25.5.0",
+    "tsx": "^4.21.0",
+    "typescript": "^5.9.3"
+  }
+}
