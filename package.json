@@ -10,7 +10,8 @@
   "scripts": {
     "build": "tsc",
     "start": "tsx src/index.ts",
-    "dev": "tsx watch src/index.ts"
+    "dev": "tsx watch src/index.ts",
+    "web": "tsx src/server.ts"
   },
   "keywords": [
     "ascii",

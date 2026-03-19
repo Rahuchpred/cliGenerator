@@ -1,0 +1,633 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SVG Bar Art Generator</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      background: #0f0f0f;
+      color: #e0e0e0;
+      min-height: 100vh;
+    }
+
+    .container {
+      max-width: 1100px;
+      margin: 0 auto;
+      padding: 40px 24px;
+    }
+
+    header {
+      text-align: center;
+      margin-bottom: 48px;
+    }
+
+    header h1 {
+      font-size: 28px;
+      font-weight: 600;
+      letter-spacing: -0.5px;
+      color: #fff;
+    }
+
+    header p {
+      color: #888;
+      margin-top: 8px;
+      font-size: 15px;
+    }
+
+    .workspace {
+      display: grid;
+      grid-template-columns: 320px 1fr;
+      gap: 32px;
+      align-items: start;
+    }
+
+    /* --- Controls Panel --- */
+    .controls {
+      background: #1a1a1a;
+      border: 1px solid #2a2a2a;
+      border-radius: 16px;
+      padding: 28px;
+    }
+
+    .control-group {
+      margin-bottom: 24px;
+    }
+
+    .control-group:last-child {
+      margin-bottom: 0;
+    }
+
+    label {
+      display: block;
+      font-size: 12px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 1.5px;
+      color: #888;
+      margin-bottom: 10px;
+    }
+
+    /* Upload area */
+    .upload-area {
+      border: 2px dashed #333;
+      border-radius: 12px;
+      padding: 32px 16px;
+      text-align: center;
+      cursor: pointer;
+      transition: all 0.2s;
+      position: relative;
+    }
+
+    .upload-area:hover {
+      border-color: #555;
+      background: #1f1f1f;
+    }
+
+    .upload-area.has-image {
+      border-color: #4ade80;
+      border-style: solid;
+      padding: 12px;
+    }
+
+    .upload-area input {
+      position: absolute;
+      inset: 0;
+      opacity: 0;
+      cursor: pointer;
+    }
+
+    .upload-area .upload-icon {
+      font-size: 32px;
+      margin-bottom: 8px;
+      opacity: 0.4;
+    }
+
+    .upload-area .upload-text {
+      font-size: 13px;
+      color: #666;
+    }
+
+    .upload-area img {
+      max-width: 100%;
+      max-height: 120px;
+      border-radius: 8px;
+    }
+
+    /* Color presets */
+    .color-presets {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .color-preset {
+      width: 36px;
+      height: 36px;
+      border-radius: 10px;
+      border: 2px solid transparent;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+
+    .color-preset:hover {
+      transform: scale(1.1);
+    }
+
+    .color-preset.active {
+      border-color: #fff;
+      box-shadow: 0 0 0 2px rgba(255,255,255,0.2);
+    }
+
+    /* Custom color input */
+    .custom-color-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-top: 10px;
+    }
+
+    .custom-color-row input[type="color"] {
+      width: 36px;
+      height: 36px;
+      border: none;
+      border-radius: 10px;
+      cursor: pointer;
+      background: none;
+      padding: 0;
+    }
+
+    .custom-color-row span {
+      font-size: 12px;
+      color: #666;
+    }
+
+    /* Sliders */
+    input[type="range"] {
+      width: 100%;
+      -webkit-appearance: none;
+      height: 6px;
+      border-radius: 3px;
+      background: #333;
+      outline: none;
+    }
+
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background: #fff;
+      cursor: pointer;
+      box-shadow: 0 1px 4px rgba(0,0,0,0.4);
+    }
+
+    .range-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .range-row input[type="range"] {
+      flex: 1;
+    }
+
+    .range-value {
+      font-size: 13px;
+      color: #aaa;
+      min-width: 32px;
+      text-align: right;
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Generate button */
+    .generate-btn {
+      width: 100%;
+      padding: 14px;
+      border: none;
+      border-radius: 12px;
+      background: #fff;
+      color: #000;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s;
+      letter-spacing: 0.5px;
+    }
+
+    .generate-btn:hover {
+      background: #e0e0e0;
+      transform: translateY(-1px);
+    }
+
+    .generate-btn:active {
+      transform: translateY(0);
+    }
+
+    .generate-btn:disabled {
+      opacity: 0.3;
+      cursor: not-allowed;
+      transform: none;
+    }
+
+    /* --- Preview Panel --- */
+    .preview-panel {
+      background: #1a1a1a;
+      border: 1px solid #2a2a2a;
+      border-radius: 16px;
+      padding: 32px;
+      min-height: 450px;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .preview-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 24px;
+    }
+
+    .preview-header h2 {
+      font-size: 14px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 1.5px;
+      color: #888;
+    }
+
+    .preview-actions {
+      display: flex;
+      gap: 8px;
+    }
+
+    .action-btn {
+      padding: 8px 16px;
+      border: 1px solid #333;
+      border-radius: 8px;
+      background: transparent;
+      color: #ccc;
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+
+    .action-btn:hover {
+      background: #2a2a2a;
+      border-color: #555;
+      color: #fff;
+    }
+
+    .action-btn.copied {
+      background: #4ade80;
+      border-color: #4ade80;
+      color: #000;
+    }
+
+    .preview-area {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: #fff;
+      border-radius: 12px;
+      min-height: 350px;
+      position: relative;
+    }
+
+    .preview-area svg {
+      max-width: 90%;
+      max-height: 90%;
+    }
+
+    .preview-placeholder {
+      color: #ccc;
+      font-size: 14px;
+      text-align: center;
+    }
+
+    .preview-placeholder .placeholder-icon {
+      font-size: 48px;
+      margin-bottom: 12px;
+      opacity: 0.3;
+    }
+
+    .spinner {
+      width: 32px;
+      height: 32px;
+      border: 3px solid #ddd;
+      border-top-color: #888;
+      border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+    }
+
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
+
+    /* Dark preview toggle */
+    .preview-area.dark-bg {
+      background: #1a1a1a;
+    }
+
+    .bg-toggle {
+      position: absolute;
+      top: 12px;
+      right: 12px;
+      width: 32px;
+      height: 32px;
+      border-radius: 8px;
+      border: 1px solid #ddd;
+      background: #fff;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 14px;
+      transition: all 0.15s;
+    }
+
+    .preview-area.dark-bg .bg-toggle {
+      border-color: #444;
+      background: #333;
+    }
+
+    /* Responsive */
+    @media (max-width: 768px) {
+      .workspace {
+        grid-template-columns: 1fr;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>SVG Bar Art Generator</h1>
+      <p>Upload an image, pick a style, copy the SVG</p>
+    </header>
+
+    <div class="workspace">
+      <!-- Controls -->
+      <div class="controls">
+        <div class="control-group">
+          <label>Image</label>
+          <div class="upload-area" id="uploadArea">
+            <input type="file" id="fileInput" accept="image/*">
+            <div id="uploadContent">
+              <div class="upload-icon">+</div>
+              <div class="upload-text">Drop an image or click to upload</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="control-group">
+          <label>Accent Color</label>
+          <div class="color-presets" id="colorPresets">
+            <div class="color-preset active" data-color="#4ade80" style="background:#4ade80"></div>
+            <div class="color-preset" data-color="#f472b6" style="background:#f472b6"></div>
+            <div class="color-preset" data-color="#60a5fa" style="background:#60a5fa"></div>
+            <div class="color-preset" data-color="#c49a6c" style="background:#c49a6c"></div>
+            <div class="color-preset" data-color="#a78bfa" style="background:#a78bfa"></div>
+            <div class="color-preset" data-color="#fb923c" style="background:#fb923c"></div>
+            <div class="color-preset" data-color="#f43f5e" style="background:#f43f5e"></div>
+            <div class="color-preset" data-color="#2dd4bf" style="background:#2dd4bf"></div>
+          </div>
+          <div class="custom-color-row">
+            <input type="color" id="customColor" value="#4ade80">
+            <span>Custom</span>
+          </div>
+        </div>
+
+        <div class="control-group">
+          <label>Detail (columns)</label>
+          <div class="range-row">
+            <input type="range" id="columns" min="30" max="120" value="60">
+            <span class="range-value" id="columnsValue">60</span>
+          </div>
+        </div>
+
+        <div class="control-group">
+          <label>Width</label>
+          <div class="range-row">
+            <input type="range" id="svgWidth" min="200" max="800" value="400" step="10">
+            <span class="range-value" id="widthValue">400</span>
+          </div>
+        </div>
+
+        <div class="control-group">
+          <label>Height</label>
+          <div class="range-row">
+            <input type="range" id="svgHeight" min="150" max="600" value="300" step="10">
+            <span class="range-value" id="heightValue">300</span>
+          </div>
+        </div>
+
+        <div class="control-group">
+          <label>Sparsity</label>
+          <div class="range-row">
+            <input type="range" id="sparsity" min="0" max="100" value="50">
+            <span class="range-value" id="sparsityValue">50%</span>
+          </div>
+        </div>
+
+        <div class="control-group">
+          <label>Edge Sensitivity</label>
+          <div class="range-row">
+            <input type="range" id="edgeSensitivity" min="0" max="100" value="50">
+            <span class="range-value" id="edgeSensitivityValue">50%</span>
+          </div>
+        </div>
+
+        <div class="control-group">
+          <button class="generate-btn" id="generateBtn" disabled>Generate</button>
+        </div>
+      </div>
+
+      <!-- Preview -->
+      <div class="preview-panel">
+        <div class="preview-header">
+          <h2>Preview</h2>
+          <div class="preview-actions">
+            <button class="action-btn" id="copySvgBtn" style="display:none">Copy SVG</button>
+            <button class="action-btn" id="copyHtmlBtn" style="display:none">Copy HTML</button>
+            <button class="action-btn" id="downloadBtn" style="display:none">Download .svg</button>
+          </div>
+        </div>
+        <div class="preview-area" id="previewArea">
+          <button class="bg-toggle" id="bgToggle" title="Toggle background" style="display:none">◐</button>
+          <div class="preview-placeholder" id="placeholder">
+            <div class="placeholder-icon">◇</div>
+            <div>Upload an image to get started</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const fileInput = document.getElementById('fileInput');
+    const uploadArea = document.getElementById('uploadArea');
+    const uploadContent = document.getElementById('uploadContent');
+    const generateBtn = document.getElementById('generateBtn');
+    const previewArea = document.getElementById('previewArea');
+    const placeholder = document.getElementById('placeholder');
+    const copySvgBtn = document.getElementById('copySvgBtn');
+    const copyHtmlBtn = document.getElementById('copyHtmlBtn');
+    const downloadBtn = document.getElementById('downloadBtn');
+    const bgToggle = document.getElementById('bgToggle');
+    const columnsSlider = document.getElementById('columns');
+    const columnsValue = document.getElementById('columnsValue');
+    const svgWidthSlider = document.getElementById('svgWidth');
+    const widthValue = document.getElementById('widthValue');
+    const svgHeightSlider = document.getElementById('svgHeight');
+    const heightValue = document.getElementById('heightValue');
+    const customColor = document.getElementById('customColor');
+    const sparsitySlider = document.getElementById('sparsity');
+    const sparsityValue = document.getElementById('sparsityValue');
+    const edgeSensitivitySlider = document.getElementById('edgeSensitivity');
+    const edgeSensitivityValue = document.getElementById('edgeSensitivityValue');
+
+    let imageData = null;
+    let currentSvg = null;
+    let selectedColor = '#4ade80';
+
+    // File upload
+    fileInput.addEventListener('change', (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+        imageData = ev.target.result;
+        uploadArea.classList.add('has-image');
+        uploadContent.innerHTML = `<img src="${imageData}" alt="preview">`;
+        generateBtn.disabled = false;
+      };
+      reader.readAsDataURL(file);
+    });
+
+    // Color presets
+    document.getElementById('colorPresets').addEventListener('click', (e) => {
+      const preset = e.target.closest('.color-preset');
+      if (!preset) return;
+
+      document.querySelectorAll('.color-preset').forEach(p => p.classList.remove('active'));
+      preset.classList.add('active');
+      selectedColor = preset.dataset.color;
+      customColor.value = selectedColor;
+    });
+
+    customColor.addEventListener('input', (e) => {
+      selectedColor = e.target.value;
+      document.querySelectorAll('.color-preset').forEach(p => p.classList.remove('active'));
+    });
+
+    // Sliders
+    columnsSlider.addEventListener('input', () => columnsValue.textContent = columnsSlider.value);
+    svgWidthSlider.addEventListener('input', () => widthValue.textContent = svgWidthSlider.value);
+    svgHeightSlider.addEventListener('input', () => heightValue.textContent = svgHeightSlider.value);
+    sparsitySlider.addEventListener('input', () => sparsityValue.textContent = sparsitySlider.value + '%');
+    edgeSensitivitySlider.addEventListener('input', () => edgeSensitivityValue.textContent = edgeSensitivitySlider.value + '%');
+
+    // Background toggle
+    bgToggle.addEventListener('click', () => {
+      previewArea.classList.toggle('dark-bg');
+    });
+
+    // Generate
+    generateBtn.addEventListener('click', async () => {
+      if (!imageData) return;
+
+      generateBtn.disabled = true;
+      generateBtn.textContent = 'Generating...';
+      placeholder.innerHTML = '<div class="spinner"></div>';
+
+      try {
+        const res = await fetch('/api/convert', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            image: imageData,
+            options: {
+              width: parseInt(svgWidthSlider.value),
+              height: parseInt(svgHeightSlider.value),
+              columns: parseInt(columnsSlider.value),
+              accentColor: selectedColor,
+              sparsity: parseInt(sparsitySlider.value) / 100,
+              edgeSensitivity: parseInt(edgeSensitivitySlider.value) / 100,
+            }
+          })
+        });
+
+        const data = await res.json();
+        if (data.error) throw new Error(data.error);
+
+        currentSvg = data.svg;
+
+        // Show SVG in preview
+        placeholder.style.display = 'none';
+        // Remove old SVG if any
+        const oldSvg = previewArea.querySelector('svg');
+        if (oldSvg) oldSvg.remove();
+        previewArea.insertAdjacentHTML('beforeend', currentSvg);
+
+        // Show action buttons
+        copySvgBtn.style.display = '';
+        copyHtmlBtn.style.display = '';
+        downloadBtn.style.display = '';
+        bgToggle.style.display = '';
+
+      } catch (err) {
+        placeholder.innerHTML = `<div class="preview-placeholder"><div style="color:#f43f5e">Error: ${err.message}</div></div>`;
+        placeholder.style.display = '';
+      }
+
+      generateBtn.disabled = false;
+      generateBtn.textContent = 'Generate';
+    });
+
+    // Copy SVG
+    copySvgBtn.addEventListener('click', async () => {
+      if (!currentSvg) return;
+      await navigator.clipboard.writeText(currentSvg);
+      copySvgBtn.textContent = 'Copied!';
+      copySvgBtn.classList.add('copied');
+      setTimeout(() => {
+        copySvgBtn.textContent = 'Copy SVG';
+        copySvgBtn.classList.remove('copied');
+      }, 2000);
+    });
+
+    // Copy as HTML (with wrapper div)
+    copyHtmlBtn.addEventListener('click', async () => {
+      if (!currentSvg) return;
+      const html = `<div style="display:inline-block;background:#fff;padding:24px;border-radius:12px">\n${currentSvg}\n</div>`;
+      await navigator.clipboard.writeText(html);
+      copyHtmlBtn.textContent = 'Copied!';
+      copyHtmlBtn.classList.add('copied');
+      setTimeout(() => {
+        copyHtmlBtn.textContent = 'Copy HTML';
+        copyHtmlBtn.classList.remove('copied');
+      }, 2000);
+    });
+
+    // Download SVG
+    downloadBtn.addEventListener('click', () => {
+      if (!currentSvg) return;
+      const blob = new Blob([currentSvg], { type: 'image/svg+xml' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'bar-art.svg';
+      a.click();
+      URL.revokeObjectURL(url);
+    });
+  </script>
+</body>
+</html>
