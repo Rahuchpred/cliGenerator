@@ -298,11 +298,16 @@
       border-radius: 12px;
       min-height: 350px;
       position: relative;
+      overflow: hidden;
     }
 
-    .preview-area svg {
-      max-width: 90%;
-      max-height: 90%;
+    .svg-tilt-wrapper {
+      display: inline-block;
+      transform-style: preserve-3d;
+      will-change: transform;
+    }
+    .svg-tilt-wrapper svg {
+      display: block;
     }
 
     .preview-placeholder {
@@ -350,11 +355,32 @@
       justify-content: center;
       font-size: 14px;
       transition: all 0.15s;
+      z-index: 10;
     }
 
     .preview-area.dark-bg .bg-toggle {
       border-color: #444;
       background: #333;
+    }
+
+    .move-hint {
+      position: absolute;
+      bottom: 12px;
+      left: 50%;
+      transform: translateX(-50%);
+      font-size: 11px;
+      color: #999;
+      background: rgba(0,0,0,0.5);
+      padding: 4px 12px;
+      border-radius: 6px;
+      pointer-events: none;
+      z-index: 10;
+      opacity: 0;
+      transition: opacity 0.3s;
+    }
+
+    .move-hint.visible {
+      opacity: 1;
     }
 
     /* Responsive */
@@ -460,9 +486,10 @@
           </div>
         </div>
         <div class="preview-area" id="previewArea">
-          <button class="bg-toggle" id="bgToggle" title="Toggle background" style="display:none">◐</button>
+          <button class="bg-toggle" id="bgToggle" title="Toggle background" style="display:none">&#x25D0;</button>
+          <div class="move-hint" id="moveHint">Move mouse to explore</div>
           <div class="preview-placeholder" id="placeholder">
-            <div class="placeholder-icon">◇</div>
+            <div class="placeholder-icon">&#x25C7;</div>
             <div>Upload an image to get started</div>
           </div>
         </div>
@@ -481,21 +508,35 @@
     const copyHtmlBtn = document.getElementById('copyHtmlBtn');
     const downloadBtn = document.getElementById('downloadBtn');
     const bgToggle = document.getElementById('bgToggle');
+    const moveHint = document.getElementById('moveHint');
     const columnsSlider = document.getElementById('columns');
-    const columnsValue = document.getElementById('columnsValue');
+    const columnsValueEl = document.getElementById('columnsValue');
     const svgWidthSlider = document.getElementById('svgWidth');
     const widthValue = document.getElementById('widthValue');
     const svgHeightSlider = document.getElementById('svgHeight');
     const heightValue = document.getElementById('heightValue');
     const customColor = document.getElementById('customColor');
     const sparsitySlider = document.getElementById('sparsity');
-    const sparsityValue = document.getElementById('sparsityValue');
+    const sparsityValueEl = document.getElementById('sparsityValue');
     const edgeSensitivitySlider = document.getElementById('edgeSensitivity');
-    const edgeSensitivityValue = document.getElementById('edgeSensitivityValue');
+    const edgeSensitivityValueEl = document.getElementById('edgeSensitivityValue');
 
     let imageData = null;
     let currentSvg = null;
     let selectedColor = '#4ade80';
+
+    // Tilt state
+    let svgWrapper = null;
+    let animationId = null;
+    let isDarkBg = false;
+
+    // Mouse-follow tilt state (degrees)
+    const MAX_TILT = 18;
+    let targetRotX = 0;
+    let targetRotY = 0;
+    let currentRotX = 0;
+    let currentRotY = 0;
+    const LERP_SPEED = 0.08;
 
     // File upload
     fileInput.addEventListener('change', (e) => {
@@ -529,16 +570,60 @@
     });
 
     // Sliders
-    columnsSlider.addEventListener('input', () => columnsValue.textContent = columnsSlider.value);
+    columnsSlider.addEventListener('input', () => columnsValueEl.textContent = columnsSlider.value);
     svgWidthSlider.addEventListener('input', () => widthValue.textContent = svgWidthSlider.value);
     svgHeightSlider.addEventListener('input', () => heightValue.textContent = svgHeightSlider.value);
-    sparsitySlider.addEventListener('input', () => sparsityValue.textContent = sparsitySlider.value + '%');
-    edgeSensitivitySlider.addEventListener('input', () => edgeSensitivityValue.textContent = edgeSensitivitySlider.value + '%');
+    sparsitySlider.addEventListener('input', () => sparsityValueEl.textContent = sparsitySlider.value + '%');
+    edgeSensitivitySlider.addEventListener('input', () => edgeSensitivityValueEl.textContent = edgeSensitivitySlider.value + '%');
+
+    // Mouse-follow tilt: track mouse position over preview
+    previewArea.addEventListener('mousemove', (e) => {
+      if (!svgWrapper) return;
+      const rect = previewArea.getBoundingClientRect();
+      const nx = ((e.clientX - rect.left) / rect.width - 0.5) * 2;
+      const ny = ((e.clientY - rect.top) / rect.height - 0.5) * 2;
+      targetRotY = nx * MAX_TILT;
+      targetRotX = -ny * MAX_TILT;
+    });
+
+    previewArea.addEventListener('mouseleave', () => {
+      // Return to center when mouse leaves
+      targetRotX = 0;
+      targetRotY = 0;
+    });
 
     // Background toggle
     bgToggle.addEventListener('click', () => {
-      previewArea.classList.toggle('dark-bg');
+      isDarkBg = !isDarkBg;
+      previewArea.classList.toggle('dark-bg', isDarkBg);
     });
+
+    // --- Show SVG with CSS perspective tilt ---
+    function showSvgPreview(svgString) {
+      // Clean up previous wrapper + cancel any running rAF
+      if (animationId) cancelAnimationFrame(animationId);
+      const oldWrapper = previewArea.querySelector('.svg-tilt-wrapper');
+      if (oldWrapper) oldWrapper.remove();
+
+      // Reset tilt
+      targetRotX = 0; targetRotY = 0;
+      currentRotX = 0; currentRotY = 0;
+
+      // Create wrapper and inject SVG
+      svgWrapper = document.createElement('div');
+      svgWrapper.className = 'svg-tilt-wrapper';
+      svgWrapper.innerHTML = svgString;
+      previewArea.appendChild(svgWrapper);
+
+      // rAF lerp loop for smooth tilt
+      function animate() {
+        animationId = requestAnimationFrame(animate);
+        currentRotX += (targetRotX - currentRotX) * LERP_SPEED;
+        currentRotY += (targetRotY - currentRotY) * LERP_SPEED;
+        svgWrapper.style.transform = `perspective(800px) rotateX(${currentRotX}deg) rotateY(${currentRotY}deg)`;
+      }
+      animate();
+    }
 
     // Generate
     generateBtn.addEventListener('click', async () => {
@@ -547,6 +632,7 @@
       generateBtn.disabled = true;
       generateBtn.textContent = 'Generating...';
       placeholder.innerHTML = '<div class="spinner"></div>';
+      placeholder.style.display = '';
 
       try {
         const res = await fetch('/api/convert', {
@@ -570,18 +656,19 @@
 
         currentSvg = data.svg;
 
-        // Show SVG in preview
+        // Hide placeholder
         placeholder.style.display = 'none';
-        // Remove old SVG if any
-        const oldSvg = previewArea.querySelector('svg');
-        if (oldSvg) oldSvg.remove();
-        previewArea.insertAdjacentHTML('beforeend', currentSvg);
 
-        // Show action buttons
+        // Show SVG with CSS perspective tilt
+        showSvgPreview(currentSvg);
+
+        // Show action buttons and hint
         copySvgBtn.style.display = '';
         copyHtmlBtn.style.display = '';
         downloadBtn.style.display = '';
         bgToggle.style.display = '';
+        moveHint.classList.add('visible');
+        setTimeout(() => moveHint.classList.remove('visible'), 3000);
 
       } catch (err) {
         placeholder.innerHTML = `<div class="preview-placeholder"><div style="color:#f43f5e">Error: ${err.message}</div></div>`;

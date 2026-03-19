@@ -432,11 +432,10 @@ export async function imageToSvg(
 
   const [accentR, accentG, accentB] = hexToRgb(opts.accentColor);
 
-  // Layer arrays: faint → detail → accent → circles (back to front)
+  // Layer arrays: faint → detail → accent (back to front)
   const faintBars: string[] = [];
   const detailBars: string[] = [];
   const accentBars: string[] = [];
-  const circles: string[] = [];
 
   for (let x = 0; x < imgW; x++) {
     if (!keepColumn[x]) continue;
@@ -497,25 +496,6 @@ export async function imageToSvg(
         case "accent": accentBars.push(rect); break;
       }
 
-      // Circle accents
-      if (barType === "accent") {
-        // Top circle: always on accent bars
-        const topCx = barX + barWidth / 2;
-        const topCy = svgTopY - 3;
-        const topR = 1 + col.edgeStrength * 1.5;
-        circles.push(`  <circle cx="${topCx.toFixed(1)}" cy="${topCy.toFixed(1)}" r="${topR.toFixed(1)}" fill="${color}"/>`);
-        // Bottom circle: 40% chance
-        if (rng() < 0.4) {
-          const botCy = svgTopY + svgHeight + 3;
-          circles.push(`  <circle cx="${topCx.toFixed(1)}" cy="${botCy.toFixed(1)}" r="${topR.toFixed(1)}" fill="${color}"/>`);
-        }
-      } else if (barType === "detail" && rng() < 0.15) {
-        // Small circle at top of detail bars, 15% chance
-        const cx = svgX + colWidth / 2;
-        const cy = svgTopY - 2;
-        const cr = 0.8 + rng() * 0.7;
-        circles.push(`  <circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${cr.toFixed(1)}" fill="${color}"/>`);
-      }
     }
   }
 
@@ -524,7 +504,6 @@ export async function imageToSvg(
     ...faintBars,
     ...detailBars,
     ...accentBars,
-    ...circles,
     `</svg>`,
   ].join("\n");
 
