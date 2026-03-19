@@ -383,6 +383,103 @@
       opacity: 1;
     }
 
+    /* --- Embed Code Panel --- */
+    .embed-panel {
+      margin-top: 16px;
+      background: #111;
+      border: 1px solid #2a2a2a;
+      border-radius: 12px;
+      overflow: hidden;
+      display: none;
+    }
+
+    .embed-panel.open {
+      display: block;
+    }
+
+    .embed-tabs {
+      display: flex;
+      border-bottom: 1px solid #2a2a2a;
+    }
+
+    .embed-tab {
+      flex: 1;
+      padding: 10px 8px;
+      background: none;
+      border: none;
+      color: #666;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s;
+      text-align: center;
+      border-bottom: 2px solid transparent;
+    }
+
+    .embed-tab:hover {
+      color: #aaa;
+      background: #1a1a1a;
+    }
+
+    .embed-tab.active {
+      color: #fff;
+      border-bottom-color: #fff;
+    }
+
+    .embed-code-wrap {
+      position: relative;
+      padding: 16px;
+    }
+
+    .embed-code-wrap pre {
+      margin: 0;
+      padding: 14px;
+      background: #0a0a0a;
+      border-radius: 8px;
+      overflow-x: auto;
+      max-height: 220px;
+      font-size: 12px;
+      line-height: 1.5;
+      color: #c8c8c8;
+      font-family: 'SF Mono', Menlo, Monaco, 'Courier New', monospace;
+      white-space: pre;
+      tab-size: 2;
+    }
+
+    .embed-copy-btn {
+      position: absolute;
+      top: 24px;
+      right: 24px;
+      padding: 5px 12px;
+      border: 1px solid #333;
+      border-radius: 6px;
+      background: #1a1a1a;
+      color: #aaa;
+      font-size: 11px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: all 0.15s;
+      z-index: 2;
+    }
+
+    .embed-copy-btn:hover {
+      background: #2a2a2a;
+      color: #fff;
+    }
+
+    .embed-copy-btn.copied {
+      background: #4ade80;
+      border-color: #4ade80;
+      color: #000;
+    }
+
+    .embed-hint {
+      padding: 0 16px 14px;
+      font-size: 11px;
+      color: #555;
+      line-height: 1.4;
+    }
+
     /* Responsive */
     @media (max-width: 768px) {
       .workspace {
@@ -480,8 +577,7 @@
         <div class="preview-header">
           <h2>Preview</h2>
           <div class="preview-actions">
-            <button class="action-btn" id="copySvgBtn" style="display:none">Copy SVG</button>
-            <button class="action-btn" id="copyHtmlBtn" style="display:none">Copy HTML</button>
+            <button class="action-btn" id="getCodeBtn" style="display:none">Get Code</button>
             <button class="action-btn" id="downloadBtn" style="display:none">Download .svg</button>
           </div>
         </div>
@@ -492,6 +588,19 @@
             <div class="placeholder-icon">&#x25C7;</div>
             <div>Upload an image to get started</div>
           </div>
+        </div>
+        <div class="embed-panel" id="embedPanel">
+          <div class="embed-tabs" id="embedTabs">
+            <button class="embed-tab active" data-tab="svg">SVG</button>
+            <button class="embed-tab" data-tab="html">HTML</button>
+            <button class="embed-tab" data-tab="react">React</button>
+            <button class="embed-tab" data-tab="img">Image Tag</button>
+          </div>
+          <div class="embed-code-wrap">
+            <button class="embed-copy-btn" id="embedCopyBtn">Copy</button>
+            <pre><code id="embedCode"></code></pre>
+          </div>
+          <div class="embed-hint" id="embedHint"></div>
         </div>
       </div>
     </div>
@@ -504,9 +613,13 @@
     const generateBtn = document.getElementById('generateBtn');
     const previewArea = document.getElementById('previewArea');
     const placeholder = document.getElementById('placeholder');
-    const copySvgBtn = document.getElementById('copySvgBtn');
-    const copyHtmlBtn = document.getElementById('copyHtmlBtn');
+    const getCodeBtn = document.getElementById('getCodeBtn');
     const downloadBtn = document.getElementById('downloadBtn');
+    const embedPanel = document.getElementById('embedPanel');
+    const embedTabs = document.getElementById('embedTabs');
+    const embedCode = document.getElementById('embedCode');
+    const embedCopyBtn = document.getElementById('embedCopyBtn');
+    const embedHint = document.getElementById('embedHint');
     const bgToggle = document.getElementById('bgToggle');
     const moveHint = document.getElementById('moveHint');
     const columnsSlider = document.getElementById('columns');
@@ -531,12 +644,16 @@
     let isDarkBg = false;
 
     // Mouse-follow tilt state (degrees)
-    const MAX_TILT = 18;
+    const MAX_TILT = 14;
     let targetRotX = 0;
     let targetRotY = 0;
     let currentRotX = 0;
     let currentRotY = 0;
     const LERP_SPEED = 0.08;
+
+    // Per-bar depth parallax state
+    let depthBars = [];      // { el, baseX, baseY, depth, nx, ny, baseR, baseG, baseB }
+    const MAX_SHIFT = 30;    // max parallax displacement in SVG units
 
     // File upload
     fileInput.addEventListener('change', (e) => {
@@ -598,7 +715,23 @@
       previewArea.classList.toggle('dark-bg', isDarkBg);
     });
 
-    // --- Show SVG with CSS perspective tilt ---
+    // Parse rgb(r,g,b) or #rrggbb into [r, g, b]
+    function parseRgb(fill) {
+      if (fill.startsWith('rgb')) {
+        const m = fill.match(/(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/);
+        return m ? [+m[1], +m[2], +m[3]] : [128, 128, 128];
+      }
+      if (fill.startsWith('#')) {
+        const hex = fill.slice(1);
+        const full = hex.length === 3
+          ? hex[0]+hex[0]+hex[1]+hex[1]+hex[2]+hex[2]
+          : hex;
+        return [parseInt(full.slice(0,2),16), parseInt(full.slice(2,4),16), parseInt(full.slice(4,6),16)];
+      }
+      return [128, 128, 128];
+    }
+
+    // --- Show SVG with per-bar depth parallax + dynamic lighting ---
     function showSvgPreview(svgString) {
       // Clean up previous wrapper + cancel any running rAF
       if (animationId) cancelAnimationFrame(animationId);
@@ -608,19 +741,88 @@
       // Reset tilt
       targetRotX = 0; targetRotY = 0;
       currentRotX = 0; currentRotY = 0;
+      depthBars = [];
 
-      // Create wrapper and inject SVG
+      // Parse SVG so we get live element references
+      const parser = new DOMParser();
+      const doc = parser.parseFromString(svgString, 'image/svg+xml');
+      const svgEl = doc.querySelector('svg');
+
+      // Compute centroid of all rects
+      const rects = svgEl.querySelectorAll('rect');
+      let sumCx = 0, sumCy = 0;
+      const rectData = [];
+      for (const rect of rects) {
+        const rx = parseFloat(rect.getAttribute('x')) || 0;
+        const ry = parseFloat(rect.getAttribute('y')) || 0;
+        const rw = parseFloat(rect.getAttribute('width')) || 0;
+        const rh = parseFloat(rect.getAttribute('height')) || 0;
+        const centerX = rx + rw / 2;
+        const centerY = ry + rh / 2;
+        sumCx += centerX;
+        sumCy += centerY;
+        rectData.push({ el: rect, rx, ry, centerX, centerY });
+      }
+      const count = rectData.length || 1;
+      const centroidX = sumCx / count;
+      const centroidY = sumCy / count;
+
+      // Max distance from centroid (for normalization)
+      let maxDist = 0;
+      for (const rd of rectData) {
+        const dist = Math.sqrt((rd.centerX - centroidX) ** 2 + (rd.centerY - centroidY) ** 2);
+        if (dist > maxDist) maxDist = dist;
+      }
+      maxDist = maxDist || 1;
+
+      // Build per-bar metadata
+      for (const rd of rectData) {
+        const dist = Math.sqrt((rd.centerX - centroidX) ** 2 + (rd.centerY - centroidY) ** 2);
+        const depth = 1 - dist / maxDist; // center=1, edge=0
+        const nx = (rd.centerX - centroidX) / maxDist;
+        const ny = (rd.centerY - centroidY) / maxDist;
+        const fill = rd.el.getAttribute('fill') || '#808080';
+        const [baseR, baseG, baseB] = parseRgb(fill);
+        depthBars.push({ el: rd.el, baseX: rd.rx, baseY: rd.ry, depth, nx, ny, baseR, baseG, baseB });
+      }
+
+      // Adopt parsed SVG into document (preserves live element references)
+      const adoptedSvg = document.adoptNode(svgEl);
+
+      // Create wrapper and insert adopted SVG
       svgWrapper = document.createElement('div');
       svgWrapper.className = 'svg-tilt-wrapper';
-      svgWrapper.innerHTML = svgString;
+      svgWrapper.appendChild(adoptedSvg);
       previewArea.appendChild(svgWrapper);
 
-      // rAF lerp loop for smooth tilt
+      // rAF lerp loop: card tilt + per-bar parallax + dynamic lighting
       function animate() {
         animationId = requestAnimationFrame(animate);
         currentRotX += (targetRotX - currentRotX) * LERP_SPEED;
         currentRotY += (targetRotY - currentRotY) * LERP_SPEED;
+
+        // 1. Card tilt
         svgWrapper.style.transform = `perspective(800px) rotateX(${currentRotX}deg) rotateY(${currentRotY}deg)`;
+
+        // Derive normalized mouse direction from tilt (-1..1)
+        const mx = currentRotY / MAX_TILT;
+        const my = -currentRotX / MAX_TILT;
+
+        // 2. Per-bar parallax + 3. Dynamic lighting
+        for (const bar of depthBars) {
+          const shiftX = -mx * MAX_SHIFT * bar.depth;
+          const shiftY = -my * MAX_SHIFT * bar.depth * 0.4;
+          bar.el.setAttribute('x', (bar.baseX + shiftX).toFixed(1));
+          bar.el.setAttribute('y', (bar.baseY + shiftY).toFixed(1));
+
+          // Directional light: dot product of bar normal with mouse direction
+          const lightDot = bar.nx * mx + bar.ny * my;
+          const brightness = 1.0 + lightDot * 0.7;
+          const cr = Math.min(255, Math.round(bar.baseR * brightness));
+          const cg = Math.min(255, Math.round(bar.baseG * brightness));
+          const cb = Math.min(255, Math.round(bar.baseB * brightness));
+          bar.el.setAttribute('fill', `rgb(${cr},${cg},${cb})`);
+        }
       }
       animate();
     }
@@ -663,10 +865,10 @@
         showSvgPreview(currentSvg);
 
         // Show action buttons and hint
-        copySvgBtn.style.display = '';
-        copyHtmlBtn.style.display = '';
+        getCodeBtn.style.display = '';
         downloadBtn.style.display = '';
         bgToggle.style.display = '';
+        embedPanel.classList.remove('open');
         moveHint.classList.add('visible');
         setTimeout(() => moveHint.classList.remove('visible'), 3000);
 
@@ -679,28 +881,77 @@
       generateBtn.textContent = 'Generate';
     });
 
-    // Copy SVG
-    copySvgBtn.addEventListener('click', async () => {
-      if (!currentSvg) return;
-      await navigator.clipboard.writeText(currentSvg);
-      copySvgBtn.textContent = 'Copied!';
-      copySvgBtn.classList.add('copied');
-      setTimeout(() => {
-        copySvgBtn.textContent = 'Copy SVG';
-        copySvgBtn.classList.remove('copied');
-      }, 2000);
+    // --- Embed panel ---
+    let activeTab = 'svg';
+
+    function getSnippet(tab) {
+      if (!currentSvg) return { code: '', hint: '' };
+
+      if (tab === 'svg') {
+        return {
+          code: currentSvg,
+          hint: 'Raw SVG markup. Paste directly into any HTML file.',
+        };
+      }
+
+      if (tab === 'html') {
+        return {
+          code: `<div style="display:inline-block; background:#fff; padding:24px; border-radius:12px;">\n${currentSvg}\n</div>`,
+          hint: 'Drop-in HTML snippet with a white card background.',
+        };
+      }
+
+      if (tab === 'react') {
+        // Escape backticks/dollar signs in SVG for template literal safety
+        const escaped = currentSvg.replace(/`/g, '\\`').replace(/\$/g, '\\$');
+        return {
+          code: `export function BarArt() {\n  return (\n    <div\n      style={{ display: 'inline-block', background: '#fff', padding: 24, borderRadius: 12 }}\n      dangerouslySetInnerHTML={{ __html: \`${escaped}\` }}\n    />\n  );\n}`,
+          hint: 'React component. Import and use as <BarArt />.',
+        };
+      }
+
+      if (tab === 'img') {
+        const encoded = btoa(unescape(encodeURIComponent(currentSvg)));
+        return {
+          code: `<img src="data:image/svg+xml;base64,${encoded}" alt="Bar art" />`,
+          hint: 'Use as a regular image anywhere — Markdown, CSS background, etc.',
+        };
+      }
+
+      return { code: '', hint: '' };
+    }
+
+    function showTab(tab) {
+      activeTab = tab;
+      embedTabs.querySelectorAll('.embed-tab').forEach(t =>
+        t.classList.toggle('active', t.dataset.tab === tab)
+      );
+      const { code, hint } = getSnippet(tab);
+      embedCode.textContent = code;
+      embedHint.textContent = hint;
+      embedCopyBtn.textContent = 'Copy';
+      embedCopyBtn.classList.remove('copied');
+    }
+
+    getCodeBtn.addEventListener('click', () => {
+      const isOpen = embedPanel.classList.toggle('open');
+      if (isOpen) showTab(activeTab);
     });
 
-    // Copy as HTML (with wrapper div)
-    copyHtmlBtn.addEventListener('click', async () => {
-      if (!currentSvg) return;
-      const html = `<div style="display:inline-block;background:#fff;padding:24px;border-radius:12px">\n${currentSvg}\n</div>`;
-      await navigator.clipboard.writeText(html);
-      copyHtmlBtn.textContent = 'Copied!';
-      copyHtmlBtn.classList.add('copied');
+    embedTabs.addEventListener('click', (e) => {
+      const tab = e.target.closest('.embed-tab');
+      if (tab) showTab(tab.dataset.tab);
+    });
+
+    embedCopyBtn.addEventListener('click', async () => {
+      const { code } = getSnippet(activeTab);
+      if (!code) return;
+      await navigator.clipboard.writeText(code);
+      embedCopyBtn.textContent = 'Copied!';
+      embedCopyBtn.classList.add('copied');
       setTimeout(() => {
-        copyHtmlBtn.textContent = 'Copy HTML';
-        copyHtmlBtn.classList.remove('copied');
+        embedCopyBtn.textContent = 'Copy';
+        embedCopyBtn.classList.remove('copied');
       }, 2000);
     });
 

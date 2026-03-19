@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Depth Parallax Demo</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      background: #0f0f0f;
+      color: #e0e0e0;
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      min-height: 100vh;
+      padding: 48px 24px;
+    }
+    h1 { font-size: 24px; color: #fff; margin-bottom: 6px; }
+    .subtitle { color: #888; font-size: 14px; margin-bottom: 40px; }
+
+    .demo-row {
+      display: flex;
+      gap: 40px;
+      flex-wrap: wrap;
+      justify-content: center;
+    }
+
+    .demo-card {
+      background: #1a1a1a;
+      border: 1px solid #2a2a2a;
+      border-radius: 16px;
+      padding: 24px;
+    }
+    .demo-card h2 {
+      font-size: 12px;
+      text-transform: uppercase;
+      letter-spacing: 1.5px;
+      color: #888;
+      margin-bottom: 16px;
+      text-align: center;
+    }
+
+    .preview {
+      background: #fff;
+      border-radius: 12px;
+      width: 420px;
+      height: 380px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .hint {
+      position: absolute;
+      bottom: 10px;
+      left: 50%;
+      transform: translateX(-50%);
+      font-size: 11px;
+      color: #999;
+      background: rgba(0,0,0,0.5);
+      padding: 4px 12px;
+      border-radius: 6px;
+      pointer-events: none;
+    }
+
+    .tilt-wrapper {
+      display: inline-block;
+      transform-style: preserve-3d;
+      will-change: transform;
+    }
+  </style>
+</head>
+<body>
+  <h1>Flat Tilt vs Depth Parallax</h1>
+  <p class="subtitle">Move your mouse over each panel to compare</p>
+
+  <div class="demo-row">
+    <div class="demo-card">
+      <h2>Current — flat CSS tilt</h2>
+      <div class="preview" id="flatArea">
+        <div class="hint">Move mouse</div>
+      </div>
+    </div>
+    <div class="demo-card">
+      <h2>New — per-bar depth parallax</h2>
+      <div class="preview" id="depthArea">
+        <div class="hint">Move mouse</div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // --- Generate globe bar art with depth ---
+    const SVG_W = 380, SVG_H = 340;
+    const cx = SVG_W / 2, cy = SVG_H / 2;
+    const R = 130;
+    const BAR_W = 3, GAP = 1.8, STEP = BAR_W + GAP;
+
+    // Deterministic noise for continent shapes
+    function noise(x, y) {
+      const a = Math.sin(x * 0.045 + 1.2) * Math.cos(y * 0.06 - 0.5);
+      const b = Math.sin(x * 0.11 + y * 0.03 + 2.0) * 0.6;
+      const c = Math.cos(x * 0.025 - y * 0.05) * 0.4;
+      return a + b + c;
+    }
+
+    const bars = [];
+
+    for (let bx = cx - R; bx <= cx + R; bx += STEP) {
+      const dx = bx - cx;
+      const halfH = Math.sqrt(Math.max(0, R * R - dx * dx));
+      if (halfH < 6) continue;
+
+      // Sphere depth: 1 at center, 0 at edge
+      const depth = halfH / R;
+      const topY = cy - halfH;
+      const botY = cy + halfH;
+
+      let segY = topY + Math.random() * 4;
+      while (segY < botY - 3) {
+        const n = noise(bx, segY);
+        const isLand = n > 0.15;
+
+        const segH = isLand ? 4 + Math.random() * 10 : 3 + Math.random() * 6;
+        const gapAfter = isLand ? 2 + Math.random() * 3 : 5 + Math.random() * 10;
+
+        if (segY + segH > botY) break;
+
+        // Skip some ocean bars
+        if (!isLand && Math.random() < 0.45) {
+          segY += segH + gapAfter;
+          continue;
+        }
+
+        // Color: continent green, ocean faint — darken toward sphere edges
+        const edgeFade = 0.45 + 0.55 * depth;
+        let r, g, b;
+        if (isLand) {
+          r = Math.round(74 * edgeFade);
+          g = Math.round(222 * edgeFade);
+          b = Math.round(128 * edgeFade);
+        } else {
+          r = Math.round(38 * edgeFade);
+          g = Math.round(130 * edgeFade);
+          b = Math.round(85 * edgeFade);
+        }
+
+        // Store normalized position on sphere (-1 left edge, +1 right edge)
+        const nx = dx / R;
+        const ny = (segY + segH / 2 - cy) / R;
+
+        bars.push({
+          x: bx, y: segY,
+          w: BAR_W, h: segH,
+          depth, nx, ny,
+          baseR: r, baseG: g, baseB: b,
+          fill: `rgb(${r},${g},${b})`,
+        });
+
+        segY += segH + gapAfter;
+      }
+    }
+
+    // --- Build static SVG string (for flat tilt) ---
+    function svgString() {
+      let rects = '';
+      for (const b of bars) {
+        rects += `<rect x="${b.x.toFixed(1)}" y="${b.y.toFixed(1)}" width="${b.w}" height="${b.h.toFixed(1)}" rx="1.2" fill="${b.fill}"/>`;
+      }
+      return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${SVG_W} ${SVG_H}" width="${SVG_W}" height="${SVG_H}">${rects}</svg>`;
+    }
+
+    // ========== FLAT TILT (current) ==========
+    const flatArea = document.getElementById('flatArea');
+    const flatWrap = document.createElement('div');
+    flatWrap.className = 'tilt-wrapper';
+    flatWrap.innerHTML = svgString();
+    flatArea.appendChild(flatWrap);
+
+    let fTX = 0, fTY = 0, fCX = 0, fCY = 0;
+    flatArea.addEventListener('mousemove', (e) => {
+      const r = flatArea.getBoundingClientRect();
+      const nx = ((e.clientX - r.left) / r.width - 0.5) * 2;
+      const ny = ((e.clientY - r.top) / r.height - 0.5) * 2;
+      fTY = nx * 18;
+      fTX = -ny * 18;
+    });
+    flatArea.addEventListener('mouseleave', () => { fTX = 0; fTY = 0; });
+
+    // ========== DEPTH PARALLAX (new) ==========
+    const depthArea = document.getElementById('depthArea');
+    const depthWrap = document.createElement('div');
+    depthWrap.className = 'tilt-wrapper';
+    depthArea.appendChild(depthWrap);
+
+    const dSvg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    dSvg.setAttribute('viewBox', `0 0 ${SVG_W} ${SVG_H}`);
+    dSvg.setAttribute('width', SVG_W);
+    dSvg.setAttribute('height', SVG_H);
+    depthWrap.appendChild(dSvg);
+
+    const depthEls = [];
+    for (const b of bars) {
+      const el = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+      el.setAttribute('x', b.x.toFixed(1));
+      el.setAttribute('y', b.y.toFixed(1));
+      el.setAttribute('width', b.w);
+      el.setAttribute('height', b.h.toFixed(1));
+      el.setAttribute('rx', '1.2');
+      el.setAttribute('fill', b.fill);
+      dSvg.appendChild(el);
+      depthEls.push({ el, baseX: b.x, baseY: b.y, depth: b.depth, nx: b.nx, ny: b.ny, baseR: b.baseR, baseG: b.baseG, baseB: b.baseB });
+    }
+
+    let dTX = 0, dTY = 0, dCX = 0, dCY = 0;
+    const MAX_SHIFT = 30;
+
+    depthArea.addEventListener('mousemove', (e) => {
+      const r = depthArea.getBoundingClientRect();
+      dTX = ((e.clientX - r.left) / r.width - 0.5) * 2;
+      dTY = ((e.clientY - r.top) / r.height - 0.5) * 2;
+    });
+    depthArea.addEventListener('mouseleave', () => { dTX = 0; dTY = 0; });
+
+    // ========== Animation loop ==========
+    function animate() {
+      requestAnimationFrame(animate);
+
+      // Flat: whole-SVG CSS tilt
+      fCX += (fTX - fCX) * 0.08;
+      fCY += (fTY - fCY) * 0.08;
+      flatWrap.style.transform = `perspective(800px) rotateX(${fCX}deg) rotateY(${fCY}deg)`;
+
+      // Depth: per-bar shift + subtle overall tilt
+      dCX += (dTX - dCX) * 0.08;
+      dCY += (dTY - dCY) * 0.08;
+
+      // Subtle card tilt on top
+      depthWrap.style.transform = `perspective(800px) rotateX(${-dCY * 14}deg) rotateY(${dCX * 14}deg)`;
+
+      // Per-bar parallax displacement + dynamic lighting
+      for (const r of depthEls) {
+        const shiftX = -dCX * MAX_SHIFT * r.depth;
+        const shiftY = -dCY * MAX_SHIFT * r.depth * 0.4;
+        r.el.setAttribute('x', (r.baseX + shiftX).toFixed(1));
+        r.el.setAttribute('y', (r.baseY + shiftY).toFixed(1));
+
+        // Simulate directional light: bars whose surface normal
+        // aligns with the mouse direction get brighter, opposite side darkens.
+        // nx/ny = position on sphere surface = approximate surface normal
+        const lightDot = r.nx * dCX + r.ny * dCY;
+        // lightDot ranges ~-1..1, map to brightness multiplier 0.55..1.45
+        const brightness = 1.0 + lightDot * 0.7;
+        const cr = Math.min(255, Math.round(r.baseR * brightness));
+        const cg = Math.min(255, Math.round(r.baseG * brightness));
+        const cb = Math.min(255, Math.round(r.baseB * brightness));
+        r.el.setAttribute('fill', `rgb(${cr},${cg},${cb})`);
+      }
+    }
+    animate();
+  </script>
+</body>
+</html>
